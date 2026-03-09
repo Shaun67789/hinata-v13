@@ -22,8 +22,7 @@ async def lifespan(app: FastAPI):
     print(f"-----------------------")
     # Start the bot as a background task
     asyncio.create_task(bot.start_bot())
-    # Start auto-cleanup task
-    asyncio.create_task(auto_cleanup_task())
+    # Note: auto_cleanup_task is started inside bot.start_bot() already
     bot.logger.info("Web Dashboard Started")
     yield
     # Shutdown logic
@@ -153,17 +152,18 @@ async def get_logs():
     return ["Log file not found."]
 def parse_telegram_url(url: str):
     """Parses a Telegram message URL to extract chat_id and message_id."""
-    parts = url.strip().split("/")
+    clean_url = url.strip().strip("/").split('?')[0]
+    parts = clean_url.split("/")
     if len(parts) < 2:
-        raise ValueError("Invalid URL format.")
+        raise ValueError("Invalid URL format. Please provide a direct message link.")
         
     msg_id_str = parts[-1]
     if not msg_id_str.isdigit():
-        raise ValueError("Could not parse message ID.")
+        raise ValueError(f"Could not parse message ID from '{msg_id_str}'. Please make sure it's a message link.")
     msg_id = int(msg_id_str)
     
     chat_id_str = parts[-2]
-    # Handle private link format: /c/12345/678
+    # Handle private link format: https://t.me/c/12345/678
     if len(parts) >= 3 and parts[-3] == "c":
         if chat_id_str.isdigit():
             chat_id = int(f"-100{chat_id_str}")
@@ -171,44 +171,47 @@ def parse_telegram_url(url: str):
     elif chat_id_str.replace("-", "").isdigit():
         chat_id = int(chat_id_str)
     else:
-        chat_id = f"@{chat_id_str}"
+        chat_id = f"@{chat_id_str}" if not chat_id_str.startswith("@") else chat_id_str
         
     return chat_id, msg_id
 
 @app.post("/api/delete_msg")
 async def delete_specific_message(req: DeleteMsgRequest):
     """Deletes a specific message given its Telegram URL."""
-    if not bot.app:
-        return {"success": False, "error": "Bot architecture offline."}
+    if not bot.app: return {"success": False, "error": "Bot not initialized. Please wait a moment."}
     try:
         chat_id, msg_id = parse_telegram_url(req.url)
+        bot.logger.info(f"Dashboard Request: Delete Msg {msg_id} in {chat_id}")
         await bot.app.bot.delete_message(chat_id=chat_id, message_id=msg_id)
         return {"success": True, "message": f"Message {msg_id} deleted."}
     except Exception as e:
+        bot.logger.error(f"Failed to delete via dashboard: {e}")
         return {"success": False, "error": str(e)}
 
 @app.post("/api/pin_msg")
 async def pin_specific_message(req: DeleteMsgRequest):
     """Pins a specific message given its Telegram URL."""
-    if not bot.app:
-        return {"success": False, "error": "Bot architecture offline."}
+    if not bot.app: return {"success": False, "error": "Bot not initialized. Please wait a moment."}
     try:
         chat_id, msg_id = parse_telegram_url(req.url)
+        bot.logger.info(f"Dashboard Request: Pin Msg {msg_id} in {chat_id}")
         await bot.app.bot.pin_chat_message(chat_id=chat_id, message_id=msg_id, disable_notification=False)
         return {"success": True, "message": f"Message {msg_id} pinned."}
     except Exception as e:
+        bot.logger.error(f"Failed to pin via dashboard: {e}")
         return {"success": False, "error": str(e)}
 
 @app.post("/api/unpin_msg")
 async def unpin_specific_message(req: DeleteMsgRequest):
     """Unpins a specific message given its Telegram URL."""
-    if not bot.app:
-        return {"success": False, "error": "Bot architecture offline."}
+    if not bot.app: return {"success": False, "error": "Bot not initialized. Please wait a moment."}
     try:
         chat_id, msg_id = parse_telegram_url(req.url)
+        bot.logger.info(f"Dashboard Request: Unpin Msg {msg_id} in {chat_id}")
         await bot.app.bot.unpin_chat_message(chat_id=chat_id, message_id=msg_id)
         return {"success": True, "message": f"Message {msg_id} unpinned."}
     except Exception as e:
+        bot.logger.error(f"Failed to unpin via dashboard: {e}")
         return {"success": False, "error": str(e)}
 
 @app.post("/api/control")
